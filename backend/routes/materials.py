@@ -11,6 +11,7 @@ from ..database import get_db
 from ..models import Material, Course
 from ..schemas import MaterialResponse
 from .auth import get_current_user
+from ..services.embedding import delete_material_chunks
 
 router = APIRouter(prefix="/materials", tags=["Materials"])
 
@@ -68,20 +69,29 @@ def list_course_materials(course_id: int, db: Session = Depends(get_db)):
     return db.query(Material).filter(Material.course_id == course_id).all()
 
 
+
 @router.delete("/{material_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_material(
     material_id: int,
     db: Session = Depends(get_db),
     current_user = Depends(get_current_user)
 ):
-    """Delete a material."""
+    """Delete a material and its AI embeddings."""
     material = db.query(Material).filter(Material.id == material_id).first()
     if not material:
         raise HTTPException(status_code=404, detail="Material not found")
     
-    # Delete file if exists
+    # 1. Delete AI Embeddings from ChromaDB
+    try:
+        delete_material_chunks(material.course_id, material_id)
+    except Exception as e:
+        # Log error but continue with material deletion
+        print(f"Failed to delete embeddings: {e}")
+    
+    # 2. Delete file if exists
     if os.path.exists(material.filepath):
         os.remove(material.filepath)
     
+    # 3. Delete database record
     db.delete(material)
     db.commit()

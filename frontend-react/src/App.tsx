@@ -32,7 +32,17 @@ function RoleRoute({ children, allowedRoles }: { children: React.ReactNode; allo
   }
   
   if (!allowedRoles.includes(user.role)) {
-    return <Navigate to={user.role === 'professor' ? '/professor' : '/dashboard'} replace />;
+    // Prevent redirecting to the same page if the role is not handled
+    const target = user.role === 'professor' ? '/professor' : '/dashboard';
+    if (location.pathname === target) {
+      return (
+        <div className="min-h-screen bg-dark-950 flex flex-col items-center justify-center p-4">
+          <h1 className="text-2xl text-white font-bold mb-2">Access Denied</h1>
+          <p className="text-dark-400">You don't have permission to view this page.</p>
+        </div>
+      );
+    }
+    return <Navigate to={target} replace />;
   }
   
   return <>{children}</>;
@@ -59,7 +69,7 @@ function AppRoutes() {
       <Route
         path="/chat"
         element={
-          <RoleRoute allowedRoles={['student']}>
+          <RoleRoute allowedRoles={['student', 'professor']}>
             <Layout>
               <ChatPage />
             </Layout>

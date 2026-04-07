@@ -69,12 +69,16 @@ export const materialAPI = {
     const res = await api.get(`/materials/course/${courseId}`);
     return res.data;
   },
+  remove: async (id: number) => {
+    const res = await api.delete(`/materials/${id}`);
+    return res.data;
+  },
 };
 
 // Ingest API
 export const ingestAPI = {
   ingest: async (materialId: number) => {
-    const res = await api.post(`/ingest/${materialId}`);
+    const res = await api.post(`/ingest/material/${materialId}`);
     return res.data;
   },
 };

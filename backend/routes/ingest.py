@@ -37,7 +37,7 @@ def ingest_material(
             raise HTTPException(status_code=400, detail="No text content found in file")
         
         # Chunk the text
-        chunks = chunk_text(text, chunk_size=500, overlap=50)
+        chunks = chunk_text(text, chunk_size=1000, overlap=150)
         
         # Add to vector store
         chunks_created = add_chunks_to_collection(
@@ -78,7 +78,7 @@ def ingest_all_course_materials(
     for material in materials:
         try:
             text = extract_text_from_file(material.filepath)
-            chunks = chunk_text(text, chunk_size=500, overlap=50)
+            chunks = chunk_text(text, chunk_size=1000, overlap=150)
             chunks_created = add_chunks_to_collection(
                 course_id=course_id,
                 material_id=material.id,

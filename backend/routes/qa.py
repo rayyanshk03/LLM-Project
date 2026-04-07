@@ -65,16 +65,26 @@ def ask_question(
     student_profile = get_student_profile(db, current_user.id, request.course_id)
     
     # Search for relevant context
-    context_chunks = search_course_materials(
-        course_id=request.course_id,
-        query=request.question,
-        n_results=3
-    )
+    context_chunks = []
+    try:
+        context_chunks = search_course_materials(
+            course_id=request.course_id,
+            query=request.question,
+            n_results=6
+        )
+    except Exception as e:
+        print(f"Vector search failed: {str(e)}")
+        # If the search fails, we continue with context_chunks=[] 
+        # that lead to the fallback response below.
     
     if not context_chunks:
-        raise HTTPException(
-            status_code=404,
-            detail="No course materials found. Please upload and ingest materials first."
+        answer = f"I'd love to help you with that, but I haven't had a chance to review any course materials for '{course.name}' yet. \n\n**Please upload your PDFs and click 'Analyze AI' so I can provide specific answers based on your course content!**"
+        
+        return AnswerResponse(
+            question=request.question,
+            answer=answer,
+            course_name=course.name,
+            sources=[]
         )
     
     # Generate response with professor persona and student profile
@@ -100,6 +110,9 @@ def ask_question(
         )
         
     except Exception as e:
+        import traceback
+        print(f"ERROR in ask_question: {str(e)}")
+        traceback.print_exc()
         raise HTTPException(
             status_code=500,
             detail=f"Failed to generate response: {str(e)}"
@@ -122,7 +135,7 @@ def ask_simple(
     context_chunks = search_course_materials(
         course_id=request.course_id,
         query=request.question,
-        n_results=3
+        n_results=6
     )
     
     if not context_chunks:
@@ -152,6 +165,9 @@ def ask_simple(
             sources=sources
         )
     except Exception as e:
+        import traceback
+        print(f"ERROR in ask_simple: {str(e)}")
+        traceback.print_exc()
         raise HTTPException(
             status_code=500,
             detail=f"Failed to generate response: {str(e)}"

@@ -8,7 +8,9 @@ import {
   Trash2,
   Cloud,
   File,
-  X
+  X,
+  ChevronDown,
+  BookOpen
 } from 'lucide-react';
 import { courseAPI, materialAPI, ingestAPI } from '@/lib/api';
 import { formatDate, cn } from '@/lib/utils';
@@ -36,22 +38,45 @@ export default function UploadPage() {
   const [isDragOver, setIsDragOver] = useState(false);
   const [success, setSuccess] = useState('');
   const [error, setError] = useState('');
+  const [isCreatingCourse, setIsCreatingCourse] = useState(false);
+  const [newCourseName, setNewCourseName] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    const fetchCourses = async () => {
-      try {
-        const data = await courseAPI.list();
-        setCourses(data);
-        if (data.length > 0) {
-          setSelectedCourse(data[0].id);
-        }
-      } catch (err) {
-        console.error('Failed to load courses:', err);
+  const fetchCourses = async () => {
+    try {
+      const data = await courseAPI.list();
+      setCourses(data);
+      if (data.length > 0 && !selectedCourse) {
+        setSelectedCourse(data[0].id);
       }
-    };
+    } catch (err) {
+      console.error('Failed to load courses:', err);
+    }
+  };
+
+  useEffect(() => {
     fetchCourses();
   }, []);
+
+  const handleCreateCourse = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newCourseName.trim()) return;
+
+    try {
+      setIsUploading(true);
+      const newCourse = await courseAPI.create(newCourseName.trim());
+      await fetchCourses();
+      setSelectedCourse(newCourse.id);
+      setNewCourseName('');
+      setIsCreatingCourse(false);
+      setSuccess(`Course "${newCourse.name}" created successfully!`);
+      setTimeout(() => setSuccess(''), 3000);
+    } catch (err) {
+      setError('Failed to create course');
+    } finally {
+      setIsUploading(false);
+    }
+  };
 
   useEffect(() => {
     if (selectedCourse) {
@@ -104,13 +129,13 @@ export default function UploadPage() {
     }
   };
 
-  const handleIngest = async (materialId: number) => {
-    setIsIngesting(materialId);
+  const handleIngest = async (material_id: number) => {
+    setIsIngesting(material_id);
     setError('');
     setSuccess('');
 
     try {
-      await ingestAPI.ingest(materialId);
+      await ingestAPI.ingest(material_id);
       setSuccess('Material processed and indexed for AI!');
       setTimeout(() => setSuccess(''), 4000);
     } catch (err: any) {
@@ -120,203 +145,304 @@ export default function UploadPage() {
     }
   };
 
+  const handleDeleteMaterial = async (id: number, filename: string) => {
+    console.log(`[UploadPage] Initiating deletion for material ID: ${id}, filename: ${filename}`);
+    
+    if (!window.confirm(`Are you sure you want to delete "${filename}"? This will also remove it from the AI's knowledge base.`)) {
+      console.log(`[UploadPage] Deletion cancelled by user for: ${filename}`);
+      return;
+    }
+
+    setError('');
+    setSuccess('');
+
+    try {
+      console.log(`[UploadPage] Calling materialAPI.remove(${id})...`);
+      await materialAPI.remove(id);
+      console.log(`[UploadPage] API call for deletion successful.`);
+      
+      setMaterials(prev => prev.filter(m => m.id !== id));
+      setSuccess(`"${filename}" deleted successfully.`);
+      setTimeout(() => setSuccess(''), 4000);
+    } catch (err: any) {
+      console.error(`[UploadPage] Deletion failed:`, err);
+      setError(err.response?.data?.detail || 'Failed to delete material');
+    }
+  };
+
   return (
-    <div className="space-y-8">
-      {/* Header */}
-      <div className="flex items-center justify-between">
+    <div className="max-w-6xl mx-auto px-6 py-12 bg-transparent overflow-hidden">
+      {/* Header Section */}
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-12 animate-in fade-in slide-in-from-bottom-4 duration-500">
         <div>
-          <h1 className="text-4xl font-bold text-white mb-2">
-            <span className="gradient-text">Upload Materials</span>
+          <div className="flex items-center gap-2 mb-4">
+            <span className="px-3 py-1 rounded-full bg-purple-50 text-purple-600 text-xs font-bold tracking-wider uppercase">
+              Professor Tools
+            </span>
+          </div>
+          <h1 className="text-4xl font-bold text-gray-900 tracking-tight mb-2">
+            Course <span className="text-purple-600">Materials</span>
           </h1>
-          <p className="text-dark-400 text-lg">
-            Upload course materials for AI-powered learning
+          <p className="text-gray-500 text-lg max-w-xl">
+            Upload and process documents to power your course-specific AI tutor.
           </p>
         </div>
 
-        <select
-          value={selectedCourse || ''}
-          onChange={(e) => setSelectedCourse(Number(e.target.value))}
-          className="bg-dark-800 border border-dark-600 rounded-xl px-4 py-2.5 text-white focus:ring-2 focus:ring-neon-blue/50 outline-none min-w-[200px]"
-        >
-          <option value="" disabled>Select a course</option>
-          {courses.map((course) => (
-            <option key={course.id} value={course.id}>
-              {course.name}
-            </option>
-          ))}
-        </select>
+        <div className="flex flex-col gap-2 min-w-[280px]">
+          <div className="flex items-center justify-between px-1">
+            <label className="text-xs font-bold text-gray-400 uppercase tracking-widest">
+              Active Course
+            </label>
+            <button 
+              onClick={() => setIsCreatingCourse(!isCreatingCourse)}
+              className="text-[10px] font-bold text-purple-600 hover:text-purple-700 uppercase tracking-wider"
+            >
+              {isCreatingCourse ? 'Cancel' : '+ New Course'}
+            </button>
+          </div>
+          
+          {isCreatingCourse ? (
+            <form onSubmit={handleCreateCourse} className="flex items-center gap-2 animate-in fade-in slide-in-from-top-2 duration-300">
+              <input
+                type="text"
+                placeholder="Course name..."
+                value={newCourseName}
+                onChange={(e) => setNewCourseName(e.target.value)}
+                className="flex-1 px-4 py-2 text-sm bg-white border border-purple-200 rounded-xl outline-none focus:ring-2 focus:ring-purple-100 transition-all"
+                autoFocus
+              />
+              <button
+                type="submit"
+                disabled={isUploading || !newCourseName.trim()}
+                className="px-4 py-2 text-sm font-bold text-white bg-purple-600 rounded-xl hover:bg-purple-700 transition-all shadow-md active:scale-95 disabled:bg-gray-300 disabled:scale-100"
+              >
+                Add
+              </button>
+            </form>
+          ) : (
+            <div className="relative group">
+              <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none group-focus-within:text-purple-500 transition-colors">
+                <BookOpen className="w-4 h-4 text-gray-400" />
+              </div>
+              <select
+                value={selectedCourse || ''}
+                onChange={(e) => setSelectedCourse(Number(e.target.value))}
+                className="w-full pl-10 pr-10 py-3 bg-white border border-gray-100 rounded-2xl text-sm font-semibold text-gray-700 outline-none focus:ring-2 focus:ring-purple-100 focus:border-purple-200 transition-all cursor-pointer shadow-sm appearance-none"
+              >
+                <option value="" disabled>Select a course</option>
+                {courses.map((course) => (
+                  <option key={course.id} value={course.id}>{course.name}</option>
+                ))}
+              </select>
+              <div className="absolute inset-y-0 right-0 pr-4 flex items-center pointer-events-none">
+                <ChevronDown className="w-4 h-4 text-gray-400 group-focus-within:text-purple-500 transition-colors" />
+              </div>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Notifications */}
-      {success && (
-        <div className="bg-neon-green/10 border border-neon-green/30 text-neon-green px-5 py-4 rounded-xl flex items-center gap-3 message-appear">
-          <CheckCircle className="w-5 h-5 flex-shrink-0" />
-          {success}
-          <button onClick={() => setSuccess('')} className="ml-auto">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
-
-      {error && (
-        <div className="bg-red-500/10 border border-red-500/30 text-red-400 px-5 py-4 rounded-xl flex items-center gap-3 message-appear">
-          <AlertCircle className="w-5 h-5 flex-shrink-0" />
-          {error}
-          <button onClick={() => setError('')} className="ml-auto">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-        {/* Upload Section */}
-        <div className="card">
-          <div className="flex items-center gap-3 mb-6">
-            <div className="w-10 h-10 bg-neon-blue/20 rounded-xl flex items-center justify-center">
-              <Cloud className="w-5 h-5 text-neon-blue" />
+      <div className="fixed top-8 right-8 z-50 flex flex-col gap-3">
+        {success && (
+          <div className="bg-white border border-gray-100 text-gray-900 px-6 py-4 rounded-2xl shadow-xl flex items-center gap-3 animate-slide-in">
+            <div className="w-8 h-8 bg-green-50 rounded-full flex items-center justify-center">
+              <CheckCircle className="w-5 h-5 text-green-500" />
             </div>
-            <h3 className="text-xl font-bold text-white">Upload Files</h3>
+            <span className="font-medium whitespace-nowrap">{success}</span>
+            <button onClick={() => setSuccess('')} className="ml-4 p-1 hover:bg-gray-50 rounded-lg">
+              <X className="w-4 h-4 text-gray-400" />
+            </button>
           </div>
-
-          {/* Drag & Drop Zone */}
-          <div
-            onDragOver={(e) => { e.preventDefault(); setIsDragOver(true); }}
-            onDragLeave={() => setIsDragOver(false)}
-            onDrop={handleDrop}
-            className={cn(
-              "border-2 border-dashed rounded-2xl p-12 text-center transition-all duration-300 cursor-pointer",
-              isDragOver 
-                ? "border-neon-blue bg-neon-blue/10" 
-                : "border-dark-600 hover:border-dark-500 hover:bg-dark-800/50",
-              isUploading && "pointer-events-none opacity-50"
-            )}
-            onClick={() => fileInputRef.current?.click()}
-          >
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".pdf,.txt,.md"
-              onChange={handleFileChange}
-              className="hidden"
-              disabled={!selectedCourse || isUploading}
-            />
-            
-            {isUploading ? (
-              <div className="flex flex-col items-center">
-                <Loader2 className="w-12 h-12 text-neon-blue animate-spin mb-4" />
-                <p className="text-white font-medium">Uploading...</p>
-              </div>
-            ) : (
-              <>
-                <div className="w-16 h-16 bg-dark-800 rounded-2xl flex items-center justify-center mx-auto mb-4">
-                  <Upload className="w-8 h-8 text-neon-blue" />
-                </div>
-                <p className="text-white font-medium mb-2">
-                  {isDragOver ? 'Drop your file here' : 'Drag & drop or click to upload'}
-                </p>
-                <p className="text-dark-400 text-sm">
-                  PDF, TXT, or Markdown files supported
-                </p>
-              </>
-            )}
+        )}
+        {error && (
+          <div className="bg-white border border-gray-100 text-gray-900 px-6 py-4 rounded-2xl shadow-xl flex items-center gap-3 animate-slide-in">
+            <div className="w-8 h-8 bg-red-50 rounded-full flex items-center justify-center">
+              <AlertCircle className="w-5 h-5 text-red-500" />
+            </div>
+            <span className="font-medium text-red-600 whitespace-nowrap">{error}</span>
+            <button onClick={() => setError('')} className="ml-4 p-1 hover:bg-gray-50 rounded-lg">
+              <X className="w-4 h-4 text-gray-400" />
+            </button>
           </div>
-
-          {!selectedCourse && (
-            <p className="text-dark-400 text-sm mt-4 text-center">
-              Please select a course to upload materials
-            </p>
-          )}
-        </div>
-
-        {/* Materials List */}
-        <div className="card">
-          <div className="flex items-center gap-3 mb-6">
-            <div className="w-10 h-10 bg-neon-purple/20 rounded-xl flex items-center justify-center">
-              <FileText className="w-5 h-5 text-neon-purple" />
-            </div>
-            <h3 className="text-xl font-bold text-white">Course Materials</h3>
-          </div>
-
-          {materials.length === 0 ? (
-            <div className="text-center py-12">
-              <File className="w-16 h-16 mx-auto mb-4 text-dark-600" />
-              <p className="text-dark-400">No materials uploaded yet</p>
-              <p className="text-dark-500 text-sm mt-1">
-                Upload files to get started
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-3 max-h-[400px] overflow-y-auto">
-              {materials.map((material) => (
-                <div
-                  key={material.id}
-                  className="flex items-center gap-4 p-4 bg-dark-800/50 rounded-xl border border-dark-700/50 hover:border-dark-600 transition-colors"
-                >
-                  <div className="w-12 h-12 bg-red-500/20 rounded-xl flex items-center justify-center flex-shrink-0">
-                    <FileText className="w-6 h-6 text-red-400" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="font-medium text-white truncate">{material.filename}</p>
-                    <p className="text-sm text-dark-400">
-                      {formatDate(material.uploaded_at)}
-                    </p>
-                  </div>
-                  <button
-                    onClick={() => handleIngest(material.id)}
-                    disabled={isIngesting === material.id}
-                    className={cn(
-                      "btn-secondary text-sm flex items-center gap-2",
-                      isIngesting === material.id && "opacity-50"
-                    )}
-                  >
-                    {isIngesting === material.id ? (
-                      <>
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                        Processing...
-                      </>
-                    ) : (
-                      <>
-                        <CheckCircle className="w-4 h-4" />
-                        Process
-                      </>
-                    )}
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+        )}
       </div>
 
-      {/* Info Card */}
-      <div className="glass rounded-2xl p-6">
-        <h4 className="font-semibold text-white mb-3">💡 How it works</h4>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div className="flex gap-3">
-            <div className="w-8 h-8 bg-neon-blue/20 rounded-lg flex items-center justify-center flex-shrink-0">
-              <span className="text-neon-blue font-bold">1</span>
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 h-full">
+        {/* Left Column: Upload */}
+        <div className="lg:col-span-5 space-y-8 animate-in fade-in slide-in-from-left-4 duration-700 delay-100">
+          <div className="premium-card p-8 bg-white">
+            <div className="flex items-center gap-3 mb-8">
+              <div className="w-12 h-12 bg-purple-50 rounded-2xl flex items-center justify-center">
+                <Upload className="w-6 h-6 text-purple-600" />
+              </div>
+              <h3 className="text-xl font-bold text-gray-900">Add New Resource</h3>
             </div>
-            <div>
-              <p className="font-medium text-white">Upload</p>
-              <p className="text-dark-400 text-sm">Upload your PDF or text files</p>
+
+            <div
+              onDragOver={(e) => { e.preventDefault(); setIsDragOver(true); }}
+              onDragLeave={() => setIsDragOver(false)}
+              onDrop={handleDrop}
+              onClick={() => fileInputRef.current?.click()}
+              className={cn(
+                "group relative border-2 border-dashed rounded-3xl p-10 text-center transition-all duration-300 cursor-pointer overflow-hidden",
+                isDragOver 
+                  ? "border-purple-400 bg-purple-50/50" 
+                  : "border-gray-100 hover:border-purple-200 hover:bg-gray-50/50",
+                isUploading && "pointer-events-none opacity-50"
+              )}
+            >
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".pdf,.txt,.md"
+                onChange={handleFileChange}
+                className="hidden"
+                disabled={!selectedCourse || isUploading}
+              />
+              
+              <div className="relative z-10 flex flex-col items-center">
+                <div className={cn(
+                  "w-20 h-20 rounded-2xl flex items-center justify-center mb-6 transition-all duration-300",
+                  isDragOver ? "bg-purple-600 shadow-lg scale-110" : "bg-white shadow-sm ring-1 ring-gray-100 group-hover:scale-110"
+                )}>
+                  <Cloud className={cn("w-10 h-10 transition-colors", isDragOver ? "text-white" : "text-gray-400")} />
+                </div>
+                
+                {isUploading ? (
+                  <div className="flex flex-col items-center">
+                    <Loader2 className="w-8 h-8 text-purple-600 animate-spin mb-4" />
+                    <p className="text-gray-900 font-bold">Uploading file...</p>
+                  </div>
+                ) : (
+                  <>
+                    <h4 className="text-lg font-bold text-gray-900 mb-2">
+                      {isDragOver ? 'Drop it here!' : 'Drop PDF or Click to Browse'}
+                    </h4>
+                    <p className="text-gray-400 text-sm max-w-[200px] mx-auto">
+                      Support for PDF, TXT, and Markdown files up to 20MB.
+                    </p>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {!selectedCourse && (
+              <div className="mt-6 p-4 bg-orange-50 rounded-2xl border border-orange-100 flex items-start gap-3">
+                <AlertCircle className="w-5 h-5 text-orange-500 flex-shrink-0 mt-0.5" />
+                <p className="text-sm text-orange-700 font-medium leading-relaxed">
+                  Please select or create a course before uploading materials.
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* Quick Info */}
+          <div className="premium-card p-6 bg-gradient-to-br from-purple-600 to-indigo-700 text-white border-none shadow-xl shadow-purple-900/10">
+            <h4 className="font-bold mb-4 flex items-center gap-2">
+              <BookOpen className="w-5 h-5" />
+              How it works
+            </h4>
+            <div className="space-y-4">
+              <div className="flex gap-3">
+                <div className="w-6 h-6 bg-white/20 rounded-full flex items-center justify-center text-xs font-bold shrink-0">1</div>
+                <p className="text-sm text-purple-50">Upload: Your file is securely stored in the course database.</p>
+              </div>
+              <div className="flex gap-3">
+                <div className="w-6 h-6 bg-white/20 rounded-full flex items-center justify-center text-xs font-bold shrink-0">2</div>
+                <p className="text-sm text-purple-50">Process: AI extracts text and generates neural embeddings.</p>
+              </div>
+              <div className="flex gap-3">
+                <div className="w-6 h-6 bg-white/20 rounded-full flex items-center justify-center text-xs font-bold shrink-0">3</div>
+                <p className="text-sm text-purple-50">Learn: Students can ask questions and study with direct citations.</p>
+              </div>
             </div>
           </div>
-          <div className="flex gap-3">
-            <div className="w-8 h-8 bg-neon-purple/20 rounded-lg flex items-center justify-center flex-shrink-0">
-              <span className="text-neon-purple font-bold">2</span>
+        </div>
+
+        {/* Right Column: List */}
+        <div className="lg:col-span-7 animate-in fade-in slide-in-from-right-4 duration-700 delay-200">
+          <div className="premium-card h-full min-h-[500px] flex flex-col bg-white">
+            <div className="p-8 border-b border-gray-50 flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-3">
+                <div className="w-12 h-12 bg-blue-50 rounded-2xl flex items-center justify-center">
+                  <FileText className="w-6 h-6 text-blue-600" />
+                </div>
+                <div>
+                  <h3 className="text-xl font-bold text-gray-900">Knowledge Base</h3>
+                  <p className="text-sm text-gray-400 font-medium">{materials.length} Resources Active</p>
+                </div>
+              </div>
             </div>
-            <div>
-              <p className="font-medium text-white">Process</p>
-              <p className="text-dark-400 text-sm">Click "Process" to index for AI</p>
-            </div>
-          </div>
-          <div className="flex gap-3">
-            <div className="w-8 h-8 bg-neon-green/20 rounded-lg flex items-center justify-center flex-shrink-0">
-              <span className="text-neon-green font-bold">3</span>
-            </div>
-            <div>
-              <p className="font-medium text-white">Ask</p>
-              <p className="text-dark-400 text-sm">Chat with AI about your materials</p>
+
+            <div className="flex-1 overflow-y-auto p-4 custom-scrollbar">
+              {materials.length === 0 ? (
+                <div className="flex flex-col items-center justify-center h-full py-20 opacity-40">
+                  <div className="w-20 h-20 bg-gray-50 rounded-full flex items-center justify-center mb-6">
+                    <File className="w-10 h-10 text-gray-300" />
+                  </div>
+                  <h4 className="text-lg font-bold text-gray-900">No documents yet</h4>
+                  <p className="text-gray-500">Your uploaded files will appear here.</p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-4">
+                  {materials.map((material) => (
+                    <div
+                      key={material.id}
+                      className="group flex flex-col md:flex-row md:items-center gap-4 p-5 bg-white border border-gray-50 rounded-3xl hover:border-purple-200 hover:shadow-sm transition-all duration-300"
+                    >
+                      <div className="w-12 h-12 bg-red-50 rounded-2xl flex items-center justify-center flex-shrink-0 group-hover:scale-105 transition-transform">
+                        <FileText className="w-6 h-6 text-red-500" />
+                      </div>
+                      
+                      <div className="flex-1 min-w-0">
+                        <h4 className="font-bold text-gray-900 truncate mb-1">{material.filename}</h4>
+                        <div className="flex items-center gap-3">
+                          <span className="text-xs font-bold text-gray-400 uppercase tracking-widest">
+                            {formatDate(material.uploaded_at)}
+                          </span>
+                          <div className="w-1 h-1 bg-gray-200 rounded-full" />
+                          <span className="text-xs font-bold text-blue-500 uppercase tracking-widest">
+                            {material.filename.split('.').pop()?.toUpperCase()} Doc
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => handleIngest(material.id)}
+                          disabled={isIngesting === material.id}
+                          className={cn(
+                            "flex items-center gap-2 px-5 py-2.5 rounded-2xl text-sm font-bold transition-all shadow-sm",
+                            isIngesting === material.id 
+                              ? "bg-gray-50 text-gray-300" 
+                              : "bg-gray-900 text-white hover:bg-purple-600 hover:scale-105 active:scale-95"
+                          )}
+                        >
+                          {isIngesting === material.id ? (
+                            <>
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                              Ingesting
+                            </>
+                          ) : (
+                            <>
+                              <SparklesIcon className="w-4 h-4" />
+                              Analyze AI
+                            </>
+                          )}
+                        </button>
+                        <button 
+                          onClick={() => handleDeleteMaterial(material.id, material.filename)}
+                          className="p-2.5 text-gray-300 hover:text-red-500 hover:bg-red-50 rounded-2xl transition-all"
+                          title="Delete Material"
+                        >
+                          <Trash2 className="w-5 h-5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -324,3 +450,22 @@ export default function UploadPage() {
     </div>
   );
 }
+
+const SparklesIcon = ({ className }: { className?: string }) => (
+  <svg 
+    xmlns="http://www.w3.org/2000/svg" 
+    viewBox="0 0 24 24" 
+    fill="none" 
+    stroke="currentColor" 
+    strokeWidth="2.5" 
+    strokeLinecap="round" 
+    strokeLinejoin="round" 
+    className={className}
+  >
+    <path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/>
+    <path d="M5 3v4"/>
+    <path d="M19 17v4"/>
+    <path d="M3 5h4"/>
+    <path d="M17 19h4"/>
+  </svg>
+);

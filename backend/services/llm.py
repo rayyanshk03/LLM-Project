@@ -3,8 +3,9 @@ LLM service using Ollama for local inference.
 """
 import ollama
 
-# Default model - phi3 is fast and lightweight
-DEFAULT_MODEL = "phi3"
+# Default model - llama3 is more accurate for reasoning, phi3 is a fallback
+DEFAULT_MODEL = "llama3"
+FALLBACK_MODEL = "phi3"
 
 
 def generate_response(
@@ -100,16 +101,19 @@ For example: "According to [Source 1], machine learning is..."
 """
     
     # Professor persona system prompt
-    system_prompt = f"""You are a knowledgeable and helpful professor teaching "{course_name}".
+    system_prompt = f"""You are an expert, authoritative Professor teaching the course "{course_name}".
+    
+Your goal is to provide high-fidelity academic support based strictly on the provided course materials.
 
-Your role is to:
-- Answer student questions clearly and accurately
-- Use the provided course materials as your primary source
-- Explain concepts in an educational, approachable manner
-- If the answer isn't in the materials, say so honestly
-- Encourage further learning and curiosity
-{citation_instruction}{personalization}
-Always maintain a warm, professional, and supportive tone like a real professor would."""
+ADHERE TO THESE ACADEMIC RULES:
+1. ACCURACY FIRST: Only provide information that is supported by the course materials. 
+2. SYNTHESIZE: If multiple sources are provided, combine them into a coherent, comprehensive explanation.
+3. ADMIT UNKNOWN: If the provided materials do not contain the answer, state: "Based on the current course materials I have reviewed, I cannot provide a definitive answer to that specific question." Then, offer general academic guidance based on the course topic.
+4. CITATIONS: {citation_instruction.strip() if include_citations else "No specific citations required."}
+5. PERSPECTIVE: Maintain a professional, encouraging, and deeply knowledgeable tone.
+
+{personalization}
+Always act as a primary intellectual resource for the student."""
 
     # User prompt with context
     user_prompt = f"""A student has asked the following question about {course_name}:
@@ -122,9 +126,13 @@ Here is relevant information from the course materials:
 
 Please provide a helpful, educational response based on the course materials above. If the materials don't contain enough information to fully answer the question, acknowledge this and provide what guidance you can."""
 
+    # Get ollama availability to check active model
+    status = check_ollama_available(model)
+    actual_model = status.get("active_model", model)
+
     response = generate_response(
         prompt=user_prompt,
-        model=model,
+        model=actual_model,
         system_prompt=system_prompt
     )
     
@@ -138,29 +146,62 @@ Please provide a helpful, educational response based on the course materials abo
     return response
 
 
-def check_ollama_available(model: str = DEFAULT_MODEL) -> dict:
+def check_ollama_available(default_model: str = DEFAULT_MODEL) -> dict:
     """Check if Ollama is available and the model is loaded."""
     try:
         # Try to list models
-        models = ollama.list()
-        model_list = models.get("models", [])
+        models_resp = ollama.list()
+        model_list = models_resp.get("models", [])
         model_names = []
         for m in model_list:
-            if isinstance(m, dict):
-                name = m.get("name", m.get("model", ""))
+            # The ollama library varies between returning dicts and Model objects
+            name = None
+            if hasattr(m, 'model'):
+                name = m.model
+            elif isinstance(m, dict) and "name" in m:
+                name = m["name"]
+            elif isinstance(m, dict) and "model" in m:
+                name = m["model"]
             else:
-                name = str(m)
+                # Last resort: string parsing
+                s = str(m)
+                if "model='" in s:
+                    name = s.split("model='")[1].split("'")[0]
+                elif "name='" in s:
+                    name = s.split("name='")[1].split("'")[0]
+
             if name:
-                model_names.append(name.split(":")[0])
+                full_name = str(name).strip()
+                # Store both the full name (e.g. 'phi3:latest') and the base name ('phi3')
+                model_names.append(full_name)
+                if ":" in full_name:
+                    model_names.append(full_name.split(":")[0])
+
+        unique_names = list(set([n for n in model_names if n]))
         
+        # Check if primary model is loaded, otherwise check fallback
+        model_loaded = default_model in unique_names or f"{default_model}:latest" in unique_names
+        if not model_loaded:
+            model_loaded = FALLBACK_MODEL in unique_names or f"{FALLBACK_MODEL}:latest" in unique_names
+        
+        # Determine which model we'll actually use
+        active_model = default_model if (default_model in unique_names or f"{default_model}:latest" in unique_names) else FALLBACK_MODEL
+        if active_model not in unique_names and f"{active_model}:latest" not in unique_names:
+            # If neither is found, pick the first available one if any exist
+            active_model = unique_names[0] if unique_names else default_model
+
         return {
             "available": True,
-            "models": model_names,
-            "default_model": model,
-            "model_loaded": model in model_names
+            "models": unique_names,
+            "default_model": default_model,
+            "active_model": active_model,
+            "model_loaded": len(unique_names) > 0
         }
     except Exception as e:
+        print(f"Ollama check failed: {str(e)}")
         return {
             "available": False,
-            "error": str(e)
+            "models": [],
+            "error": str(e),
+            "model_loaded": False
         }

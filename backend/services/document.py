@@ -35,7 +35,7 @@ def extract_text_from_text(filepath: str) -> str:
         return f.read()
 
 
-def chunk_text(text: str, chunk_size: int = 500, overlap: int = 50) -> list[dict]:
+def chunk_text(text: str, chunk_size: int = 1000, overlap: int = 150) -> list[dict]:
     """
     Split text into overlapping chunks for embedding.
     

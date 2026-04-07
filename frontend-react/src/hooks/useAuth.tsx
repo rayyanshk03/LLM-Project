@@ -6,6 +6,7 @@ interface User {
   username: string;
   role: 'student' | 'professor';
   created_at: string;
+  avatar?: string;
 }
 
 interface AuthContextType {
@@ -28,6 +29,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const fetchUser = async () => {
+      setIsLoading(true);
       if (token) {
         try {
           const userData = await authAPI.getMe();
@@ -35,7 +37,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         } catch {
           localStorage.removeItem('token');
           setToken(null);
+          setUser(null);
         }
+      } else {
+        setUser(null);
       }
       setIsLoading(false);
     };
